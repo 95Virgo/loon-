@@ -65,5 +65,13 @@ src=src.replace('[MitM]', btr_line+'\n[MitM]',1)
 assert 'hostname = ' in src
 src=src.replace('hostname = ', 'hostname = *.bilivideo.com, ',1)
 src=re.sub(r'#!name=.*','#!name=哔哩哔哩增强（国内CDN版）（更新 '+NOW.strftime('%Y-%m-%d %H:%M')+'）',src,count=1)
+
+# Homepage refresh stall (ou 2026-12-20, recurrence of 2026-12-18): feed/index
+# and Popular/Index responses held by script fetch on device -> homepage
+# cannot refresh. Take both out of script interception; refresh passes
+# through untouched (feed ad filtering lost, playback BTR unaffected).
+src=src.replace('v2\\/(?:splash\\/(?:show|event\\/list2)|feed\\/index(?:\\/story)?|account','v2\\/(?:splash\\/(?:show|event\\/list2)|account')
+src=src.replace('app\\.(?:show\\.v1\\.Popular\\/Index|dynamic','app\\.(?:dynamic')
+
 open(sys.argv[2],'w',encoding='utf-8').write(src)
 print('patched',len(src))
