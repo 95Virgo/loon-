@@ -1,5 +1,5 @@
-#!name = 拼多多打卡（自动获取 CK）更新 2026-12-19 15:35
-#!desc = 打开拼多多自动获取 CK，每天 08:18 自动打卡。原作 TG@ZenMoFiShi Qx 版，Muse 转换 Loon 版
+#!name = 拼多多打卡（自动获取 CK）更新 2026-12-21 22:03
+#!desc = 打开拼多多自动获取 CK，每天 08:18 自动打卡并点亮消费券。原作 TG@ZenMoFiShi Qx 版，自动同步转换 Loon 版
 #!author = TG@ZenMoFiShi（Muse 转换）
 #!icon = https://raw.githubusercontent.com/Orz-3/mini/master/Color/pinduoduo.png
 
@@ -10,7 +10,7 @@ enableCK = switch,true,tag=获取CK开关,desc=关掉后不再捕获更新CK，�
 http-request ^https:\/\/m\.pinduoduo\.net\/ script-path=https://raw.githubusercontent.com/95Virgo/loon-/main/scripts/pdddk-loon.js, tag=拼多多打卡获取CK, argument=[{enableCK}], enable={enableCK}
 http-request ^https:\/\/api\.pinduoduo\.com\/api\/ script-path=https://raw.githubusercontent.com/95Virgo/loon-/main/scripts/pdddk-loon.js, tag=拼多多打卡获取CK, argument=[{enableCK}], enable={enableCK}
 http-request ^https:\/\/mobile\.yangkeduo\.com\/ script-path=https://raw.githubusercontent.com/95Virgo/loon-/main/scripts/pdddk-loon.js, tag=拼多多打卡获取CK, argument=[{enableCK}], enable={enableCK}
-cron "18 8 * * *" script-path=https://raw.githubusercontent.com/95Virgo/loon-/main/scripts/pdddk-loon.js, tag=拼多多打卡, timeout=60
+cron "18 8 * * *" script-path=https://raw.githubusercontent.com/95Virgo/loon-/main/scripts/pdddk-loon.js, tag=拼多多打卡, timeout=180
 
 [MitM]
 hostname = m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
