@@ -1,16 +1,7 @@
-name: 'WG回环 2026-12-21 14:37'
-description: 'WireGuard 自连回环：10.7.0.1 TCP/UDP 回到本机，供 BariStore/SideStore 本地配对与 JIT'
-proxies:
-- wireguard:
-    name: WG回环
-    server: 127.0.0.1
-    port: 51820
-    private_key: 'oI2TXP9Zhn6KCPL9SfKx1dO/5y3LyfY0623kJoQuFGg='
-    peer_public_key: '9A+MqoG1lvVTfRfx+MGDHHVGJFDaKyNT9hK2hwyKGUY='
-    local_ipv4: 10.7.0.1/32
-    keepalive: 25
+name: 'WG回环 2026-12-21 17:08'
+description: 'Egern 作 WireGuard 客户端连 SideStore EMProxy（127.0.0.1:51820）回环：10.7.0.1/24 走 WG回环 节点；节点需手动建（SideStore.conf 密钥），开接受入站，直通端口 49152-65535；SideStore 开 EMProxy Server、关 Use Local VPN'
 rules:
 - ip_cidr:
-    match: 10.7.0.1/32
+    match: 10.7.0.1/24
     policy: WG回环
     no_resolve: true
