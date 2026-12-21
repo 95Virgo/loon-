@@ -1,7 +1,7 @@
-name: 'WG回环 2026-12-21 17:08'
-description: 'Egern 作 WireGuard 客户端连 SideStore EMProxy（127.0.0.1:51820）回环：10.7.0.1/24 走 WG回环 节点；节点需手动建（SideStore.conf 密钥），开接受入站，直通端口 49152-65535；SideStore 开 EMProxy Server、关 Use Local VPN'
+name: 'WG回环 2026-12-21 17:22'
+description: 'Egern 作 WireGuard 客户端连 EMProxy（127.0.0.1:51820）回环：10.7.0.0/24 走 WireGuard 回环 节点；节点手动建：SideStore.conf 密钥，本地 10.7.0.2，MTU 1280，接受入站开，直通端口 5900-5909,49152-65535，监听端口留空'
 rules:
 - ip_cidr:
-    match: 10.7.0.1/24
-    policy: WG回环
+    match: 10.7.0.0/24
+    policy: WireGuard 回环
     no_resolve: true
