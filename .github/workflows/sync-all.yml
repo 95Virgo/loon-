@@ -1,0 +1,33 @@
+name: Sync all from upstream
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync bilibili-cn
+        run: |
+          curl -sL "https://raw.githubusercontent.com/kokoryh/Sparkle/master/release/loon/plugin/bilibili.lpx" -o /tmp/bilibili.lpx
+          python3 tools/bilibili-cn-patch.py /tmp/bilibili.lpx bilibili-cn.lpx
+          mkdir -p scripts
+          for f in bilibili.protobuf.response bilibili.protobuf.request bilibili.json; do
+            curl -sL "https://raw.githubusercontent.com/kokoryh/Sparkle/refs/heads/master/dist/$f.js" -o "scripts/$f.js"
+          done
+          python3 tools/bilibili-cn-patch-scripts.py scripts/bilibili.protobuf.response.js scripts/bilibili.protobuf.request.js scripts/bilibili.json.js
+      - name: Sync pdddk / xianyu / bank-ads
+        run: |
+          pip install -q pyyaml
+          python3 tools/sync_pdddk.py
+          python3 tools/sync_xianyu.py
+          python3 tools/convert_bank.py
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "sync from upstream" && git push
