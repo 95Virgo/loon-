@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fetch your98k's Stash Bank override and convert it to an Egern module (bank-ads.yaml)."""
 import re, sys, urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import yaml
 
 SRC = 'https://raw.githubusercontent.com/your98k/Rule-Hub/main/Stash/Bank.stoverride'
@@ -49,6 +51,22 @@ out = {
     'body_rewrites': body_rewrites,
     'mitm': {'hostnames': hosts},
 }
+def dump(o):
+    return yaml.safe_dump(o, allow_unicode=True, sort_keys=False, width=100000)
+
+try:
+    prev = yaml.safe_load(open(OUT, encoding='utf-8'))
+except Exception:
+    prev = None
+core = {k: v for k, v in out.items() if k not in ('name', 'date', 'description')}
+prev_core = {k: v for k, v in (prev or {}).items() if k not in ('name', 'date', 'description')}
+if prev is not None and core == prev_core:
+    print('bank-ads: no change')
+    sys.exit(0)
+now = datetime.now(ZoneInfo('Asia/Shanghai')).strftime('%Y-%m-%d %H:%M')
+out = {'name': f"{src['name']}（更新 {now}）", 'date': now,
+       'description': f"{src['desc']}（更新 {now}）",
+       **{k: v for k, v in out.items() if k not in ('name', 'description')}}
 with open(OUT, 'w', encoding='utf-8') as f:
-    yaml.safe_dump(out, f, allow_unicode=True, sort_keys=False, width=100000)
-print(f'wrote {OUT}: {len(rules)} rules, {len(map_locals)} map_locals, {len(body_rewrites)} body_rewrites, {len(hosts)} mitm hosts')
+    f.write(dump(out))
+print(f'wrote {OUT}: {len(rules)} rules, {len(map_locals)} map_locals, {len(body_rewrites)} body_rewrites, {len(hosts)} mitm hosts, date {now}')
