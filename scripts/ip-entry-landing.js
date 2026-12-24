@@ -226,9 +226,9 @@ export default async function (ctx) {
         }
         if (extra.length) body['落地类型' + suf] = extra.join(' · ');
         body['落地延迟' + suf] = exit.ms + ' ms';
-        if (info && info.countryCode === 'CN') {
-          body['送中警告' + suf] = '⚠️ 落地在中国大陆（送中）';
-        }
+        body['送中判定' + suf] = info && info.countryCode === 'CN'
+          ? '⚠️ 是（落地在中国大陆）'
+          : '否' + (info && info.country ? '（落地' + info.country + '）' : '');
         body['流媒体' + suf] = streaming;
         body['DNS出口' + suf] = dns;
         body['IPv6出口' + suf] = v6;
