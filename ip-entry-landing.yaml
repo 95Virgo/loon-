@@ -1,4 +1,4 @@
-name: "入口落地检测 2026-12-25 02:56"
+name: "入口落地检测 2026-12-25 03:05"
 description: "点节点看入口/落地/中转/纯净度/延迟/流媒体解锁/DNS泄漏/IPv6/送中判定/入口变化；需将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1"
 author: "大肥鱼"
 
