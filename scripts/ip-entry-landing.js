@@ -9,6 +9,7 @@ const HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
 };
 const ENTRY_KEY = 'ip_entry_last';
+const GROUPS_KEY = 'ip_groups_state';
 // ChatGPT 支持地区（主要市场，CN/HK 等不在列）
 const CHATGPT_OK = new Set(['US','JP','SG','TW','KR','GB','DE','FR','NL','CA','AU','IN','BR','IT','ES','MX','ID','PH','TH','VN','MY','NZ','IE','SE','NO','DK','FI','BE','AT','CH','PL','TR','AE','ZA','AR','CL','CO','PE','IL','EG','NG','KE','PK','BD','LK','NP','KH','MM','LA','BN','MO']);
 
@@ -199,42 +200,79 @@ export default async function (ctx) {
     if (!groups.length) {
       body['落地'] = '请在模块变量 GROUPS 填策略组名';
     } else {
-      const multi = groups.length > 1;
-      const results = await Promise.all(groups.map(async (g) => {
-        const [exit, streaming, dns, v6] = await Promise.all([
-          probeExit(ctx, g), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
-        ]);
-        const info = exit.ip ? await fetchInfo(ctx, exit.ip) : null;
-        return { g, exit, info, streaming, dns, v6 };
-      }));
-      for (const { g, exit, info, streaming, dns, v6 } of results) {
-        const suf = multi ? '·' + g : '';
-        const label = multi ? '落地·' + g : '落地IP';
+      // 各组出口并行探测（轻量），识别所选节点所属组
+      const exits = await Promise.all(groups.map(async (g) => ({ g, exit: await probeExit(ctx, g) })));
+      let target = null;
+      if (groups.length === 1) {
+        target = exits[0];
+      } else {
+        const now = Date.now();
+        let state = { m: {}, last: null };
+        try {
+          if (ctx.storage && typeof ctx.storage.getJSON === 'function') {
+            const raw = ctx.storage.getJSON(GROUPS_KEY);
+            if (raw && typeof raw === 'object') state = { m: raw.m || {}, last: raw.last || null };
+          }
+        } catch (_) {}
+        // ① 精确匹配：组出口 == 入口 IP
+        if (entryIp) target = exits.find((r) => r.exit.ip && r.exit.ip === entryIp) || null;
+        // ② 变化识别：只有一个组出口与上次不同
+        if (!target) {
+          const changed = exits.filter((r) => {
+            const prev = state.m[r.g];
+            return prev && prev.ip && r.exit.ip && prev.ip !== r.exit.ip;
+          });
+          if (changed.length === 1) target = changed[0];
+        }
+        // ③ 30s 内同入口重复打开沿用上次
+        if (!target && state.last && entryIp && state.last.entryIp === entryIp
+          && now - state.last.ts <= 30000) {
+          target = exits.find((r) => r.g === state.last.group) || null;
+        }
+        // 保存状态
+        try {
+          if (ctx.storage && typeof ctx.storage.setJSON === 'function') {
+            const m = {};
+            for (const r of exits) if (r.exit.ip) m[r.g] = { ip: r.exit.ip, ts: now };
+            const last = target ? { group: target.g, entryIp, ts: now } : state.last;
+            ctx.storage.setJSON(GROUPS_KEY, { m, last });
+          }
+        } catch (_) {}
+      }
+
+      if (!target) {
+        body['提示'] = '请先切换到目标节点再长按查看，或 GROUPS 只填一个组';
+      } else {
+        const g = target.g;
+        const exit = target.exit;
+        body['策略组'] = g;
         if (!exit.ip) {
-          body[label] = '检测失败（节点不可用或超时）';
-          continue;
-        }
-        body[label] = exit.ip;
-        const geo = geoText(info);
-        if (geo) body['落地归属' + suf] = geo;
-        const extra = [];
-        const t = typeText(info);
-        if (t) extra.push(t);
-        if (exit.purity && typeof exit.purity.fraudScore === 'number') {
-          extra.push('纯净度 ' + exit.purity.fraudScore);
-          extra.push((exit.purity.isResidential ? '住宅' : '机房') + '·' + (exit.purity.isBroadcast ? '广播' : '原生'));
-        }
-        if (extra.length) body['落地类型' + suf] = extra.join(' · ');
-        body['落地延迟' + suf] = exit.ms + ' ms';
-        body['送中判定' + suf] = info && info.countryCode === 'CN'
-          ? '⚠️ 是（落地在中国大陆）'
-          : '否' + (info && info.country ? '（落地' + info.country + '）' : '');
-        body['流媒体' + suf] = streaming;
-        body['DNS出口' + suf] = dns;
-        body['IPv6出口' + suf] = v6;
-        if (entryIp) {
-          body['中转判定' + suf] =
-            exit.ip === entryIp ? '直连落地（入口=落地）' : '中转（入口≠落地）';
+          body['落地IP'] = '检测失败（节点不可用或超时）';
+        } else {
+          const [info, streaming, dns, v6] = await Promise.all([
+            fetchInfo(ctx, exit.ip), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
+          ]);
+          body['落地IP'] = exit.ip;
+          const geo = geoText(info);
+          if (geo) body['落地归属'] = geo;
+          const extra = [];
+          const t = typeText(info);
+          if (t) extra.push(t);
+          if (exit.purity && typeof exit.purity.fraudScore === 'number') {
+            extra.push('纯净度 ' + exit.purity.fraudScore);
+            extra.push((exit.purity.isResidential ? '住宅' : '机房') + '·' + (exit.purity.isBroadcast ? '广播' : '原生'));
+          }
+          if (extra.length) body['落地类型'] = extra.join(' · ');
+          body['落地延迟'] = exit.ms + ' ms';
+          body['送中判定'] = info && info.countryCode === 'CN'
+            ? '⚠️ 是（落地在中国大陆）'
+            : '否' + (info && info.country ? '（落地' + info.country + '）' : '');
+          body['流媒体'] = streaming;
+          body['DNS出口'] = dns;
+          body['IPv6出口'] = v6;
+          if (entryIp) {
+            body['中转判定'] = exit.ip === entryIp ? '直连落地（入口=落地）' : '中转（入口≠落地）';
+          }
         }
       }
     }
