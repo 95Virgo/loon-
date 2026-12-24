@@ -124,27 +124,12 @@ async function checkChatGPT(ctx, group) {
   } catch (_) { return '未测得'; }
 }
 
-async function checkMuse(ctx, group) {
-  try {
-    const r = await ctx.http.get('https://muse.ai/', { policy: group, timeout: 4000 });
-    if (!r) return '未测得';
-    if (r.status === 200) {
-      const txt = await r.text();
-      if (/not available in your (region|country)|unsupported (region|country)|isn.t available/i.test(txt)) return '不支持';
-      return '可达';
-    }
-    if (r.status >= 300 && r.status < 400) return '可达';
-    if (r.status === 403 || r.status === 451) return '不支持';
-    return '未测得';
-  } catch (_) { return '未测得'; }
-}
-
 async function checkStreaming(ctx, group) {
-  const [nf, dp, yt, gpt, muse] = await Promise.all([
+  const [nf, dp, yt, gpt] = await Promise.all([
     checkNetflix(ctx, group), checkDisney(ctx, group),
-    checkYouTube(ctx, group), checkChatGPT(ctx, group), checkMuse(ctx, group),
+    checkYouTube(ctx, group), checkChatGPT(ctx, group),
   ]);
-  return 'Netflix ' + nf + ' / Disney+ ' + dp + ' / YouTube ' + yt + ' / ChatGPT ' + gpt + ' / Muse ' + muse;
+  return 'Netflix ' + nf + ' / Disney+ ' + dp + ' / YouTube ' + yt + ' / ChatGPT ' + gpt;
 }
 
 // ---------- DNS 泄漏 ----------
