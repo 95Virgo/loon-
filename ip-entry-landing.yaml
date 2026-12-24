@@ -1,0 +1,35 @@
+name: "入口落地检测 2026-12-25 02:52"
+description: "点节点同时看入口IP与策略组落地出口、归属、纯净度、中转判定；需将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1"
+author: "大肥鱼"
+
+real_ip_domains:
+  - my.ippure.com
+
+dns:
+  hosts:
+    my.ippure.com:
+      - 104.21.79.4
+      - 172.67.139.58
+
+env_schema:
+  GROUPS:
+    name: 落地检测的策略组
+    description: |-
+      💡填策略组名，落地经该组查实际出口
+      支持填入多个策略组，以英文逗号分隔
+      例：台湾,美国,兜底
+
+scriptings:
+  - http_response:
+      name: "IP Entry Landing"
+      match: "^https?://ip-api\\.com/json/"
+      script_url: "https://raw.githubusercontent.com/95Virgo/loon-/main/scripts/ip-entry-landing.js"
+      update_interval: 60
+      timeout: 30
+      body_required: true
+      binary_body: false
+
+mitm:
+  hostnames:
+    includes:
+      - "ip-api.com"
