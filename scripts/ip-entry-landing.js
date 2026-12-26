@@ -185,6 +185,103 @@ async function checkDns(ctx, group) {
   } catch (_) { return '未测得'; }
 }
 
+// ---------- 家宽判定（linux.do 三步法第一步的免费等价实现） ----------
+// ipinfo Privacy/AS Type 与 IP2Location Usage Type 免费档拿不到，
+// 用 proxycheck.io type/proxy + IP2Location is_proxy + ip-api hosting/proxy
+// + ippure isResidential/fraudScore 四方交叉，判定真家宽/伪家宽嫌疑/机房。
+async function checkResidential(ctx, group, ip, info, purity) {
+  const marks = [];
+  let residentialVotes = 0, hostingVotes = 0, proxyVotes = 0;
+  if (info && info.status === 'success') {
+    if (info.hosting) { hostingVotes++; marks.push('ip-api机房'); }
+    if (info.proxy) { proxyVotes++; marks.push('ip-api代理'); }
+    if (!info.hosting && !info.proxy) residentialVotes++;
+  }
+  if (purity) {
+    if (purity.isResidential) residentialVotes++; else hostingVotes++;
+    if (typeof purity.fraudScore === 'number') {
+      marks.push('ippure纯净度' + purity.fraudScore);
+      if (purity.fraudScore >= 70) proxyVotes++;
+    }
+  }
+  const [pc, i2] = await Promise.all([
+    (async () => {
+      try {
+        const r = await ctx.http.get(
+          'https://proxycheck.io/v2/' + encodeURIComponent(ip) + '?vpn=1&asn=1',
+          { policy: 'DIRECT', timeout: 5000 });
+        if (r && r.status === 200) { const d = await r.json(); return d && d[ip]; }
+      } catch (_) {}
+      return null;
+    })(),
+    (async () => {
+      try {
+        const r = await ctx.http.get(
+          'https://api.ip2location.io/?ip=' + encodeURIComponent(ip) + '&format=json',
+          { policy: 'DIRECT', timeout: 5000 });
+        if (r && r.status === 200) return await r.json();
+      } catch (_) {}
+      return null;
+    })(),
+  ]);
+  if (pc) {
+    if (pc.type) marks.push('proxycheck:' + pc.type);
+    if (/residential/i.test(pc.type || '')) residentialVotes++;
+    if (/hosting|business/i.test(pc.type || '')) hostingVotes++;
+    if (pc.proxy === 'yes') { proxyVotes++; marks.push('proxycheck代理'); }
+  }
+  if (i2 && typeof i2.is_proxy === 'boolean') {
+    if (i2.is_proxy) { proxyVotes++; marks.push('IP2Location代理'); }
+    else residentialVotes++;
+  }
+  let verdict;
+  if (hostingVotes >= 2) verdict = '机房IP';
+  else if (proxyVotes >= 2) verdict = '⚠️疑似代理/万人骑';
+  else if (residentialVotes >= 3 && !hostingVotes) verdict = '真家宽';
+  else if (residentialVotes >= 2 && hostingVotes === 1) verdict = '伪家宽嫌疑（双ISP）';
+  else verdict = '未测得';
+  return verdict + (marks.length ? '（' + marks.join(' · ') + '）' : '');
+}
+
+// ---------- 平台无痕实测（linux.do 三步法第三步） ----------
+// 脚本请求本身就是未登录游客状态，经策略组出口发出；
+// 看状态码与拦截特征判定。Google 验证码/Reddit 拦截/IG·Threads 强跳登录 = 脏IP。
+const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+async function guestProbe(ctx, group, url, judge) {
+  try {
+    const r = await ctx.http.get(url, {
+      policy: group, timeout: 6000,
+      headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' },
+    });
+    if (!r) return '未测得';
+    const txt = r.status === 200 ? await r.text() : '';
+    return judge(r.status, txt);
+  } catch (_) { return '未测得'; }
+}
+async function checkPlatforms(ctx, group) {
+  const [google, reddit, ig, threads] = await Promise.all([
+    guestProbe(ctx, group, 'https://www.google.com/search?q=weather', (s, t) => {
+      if (/\/sorry\/|unusual traffic|detected unusual/i.test(t)) return '⚠️验证码';
+      return s === 200 ? '正常' : '未测得';
+    }),
+    guestProbe(ctx, group, 'https://www.reddit.com/', (s, t) => {
+      if (s === 403 || /blocked by network security|whoa there, pardner/i.test(t)) return '⚠️被拦截';
+      return s === 200 ? '正常' : '未测得';
+    }),
+    guestProbe(ctx, group, 'https://www.instagram.com/instagram/', (s, t) => {
+      if (s === 200 && t.length > 50000) return '正常';
+      if (s === 302 || s === 301) return '⚠️强跳登录';
+      return s === 200 ? '正常' : '未测得';
+    }),
+    guestProbe(ctx, group, 'https://www.threads.net/@instagram', (s, t) => {
+      if (s === 200 && t.length > 20000) return '正常';
+      if (s === 302 || s === 301) return '⚠️强跳登录';
+      return s === 200 ? '正常' : '未测得';
+    }),
+  ]);
+  return 'Google ' + google + ' / Reddit ' + reddit + ' / IG ' + ig + ' / Threads ' + threads;
+}
+
 // ---------- IPv6 出口 ----------
 async function checkV6(ctx, group) {
   try {
@@ -288,10 +385,11 @@ export default async function (ctx) {
         if (!exit.ip) {
           body['落地IP'] = '检测失败（节点不可用或超时）';
         } else {
-          const [info, streaming, dns, v6, ai, muse] = await Promise.all([
+          const [info, streaming, dns, v6, ai, muse, platforms] = await Promise.all([
             fetchInfo(ctx, exit.ip), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
-            checkAI(ctx, g), checkGeoDBs(ctx, g),
+            checkAI(ctx, g), checkGeoDBs(ctx, g), checkPlatforms(ctx, g),
           ]);
+          const residential = await checkResidential(ctx, g, exit.ip, info, exit.purity);
           body['落地IP'] = exit.ip;
           const geo = geoText(info);
           if (geo) body['落地归属'] = geo;
@@ -314,6 +412,8 @@ export default async function (ctx) {
             ? '⚠️ 是（' + [apiCN ? 'ip-api判大陆' : '', aiCN.length ? aiCN.join('、') + '判CN' : ''].filter(Boolean).join('；') + '）'
             : '否（ip-api落地' + (info && info.country ? info.country : '未知')
               + '；AI服务均未判CN' + (aiHK.length ? '，' + aiHK.join('、') + '判HK' : '') + '）';
+          body['家宽判定'] = residential;
+          body['平台实测'] = platforms;
           body['流媒体'] = streaming;
           body['DNS出口'] = dns;
           body['IPv6出口'] = v6;
