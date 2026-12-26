@@ -133,6 +133,28 @@ async function checkStreaming(ctx, group) {
   return 'Netflix ' + nf + ' / Disney+ ' + dp + ' / YouTube ' + yt + ' / ChatGPT ' + gpt;
 }
 
+// ---------- AI 服务送中判定（多服务 loc 并行） ----------
+// 各家 Cloudflare trace 返回 loc=国家码，是该服务实际看到的出口地区；
+// Muse/Gemini 无 trace 接口，测不了，用 ChatGPT/Claude/Perplexity/Grok 代替
+const AI_SERVICES = [
+  ['ChatGPT', 'https://chat.openai.com/cdn-cgi/trace'],
+  ['Claude', 'https://claude.ai/cdn-cgi/trace'],
+  ['Perplexity', 'https://www.perplexity.ai/cdn-cgi/trace'],
+  ['Grok', 'https://grok.com/cdn-cgi/trace'],
+];
+
+async function checkAI(ctx, group) {
+  const results = await Promise.all(AI_SERVICES.map(async ([name, url]) => {
+    try {
+      const r = await ctx.http.get(url, { policy: group, timeout: 4000 });
+      if (!r || r.status !== 200) return [name, ''];
+      const m = (await r.text()).match(/^loc=([A-Z]{2})$/m);
+      return [name, m ? m[1] : ''];
+    } catch (_) { return [name, '']; }
+  }));
+  return results;
+}
+
 // ---------- DNS 泄漏 ----------
 async function checkDns(ctx, group) {
   try {
@@ -249,8 +271,9 @@ export default async function (ctx) {
         if (!exit.ip) {
           body['落地IP'] = '检测失败（节点不可用或超时）';
         } else {
-          const [info, streaming, dns, v6] = await Promise.all([
+          const [info, streaming, dns, v6, ai] = await Promise.all([
             fetchInfo(ctx, exit.ip), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
+            checkAI(ctx, g),
           ]);
           body['落地IP'] = exit.ip;
           const geo = geoText(info);
@@ -264,9 +287,15 @@ export default async function (ctx) {
           }
           if (extra.length) body['落地类型'] = extra.join(' · ');
           body['落地延迟'] = exit.ms + ' ms';
-          body['送中判定'] = info && info.countryCode === 'CN'
-            ? '⚠️ 是（落地在中国大陆）'
-            : '否' + (info && info.country ? '（落地' + info.country + '）' : '');
+          const aiText = ai.map(([n, loc]) => n + ' ' + (loc || '未测得')).join(' / ');
+          const aiCN = ai.filter(([, loc]) => loc === 'CN').map(([n]) => n);
+          const aiHK = ai.filter(([, loc]) => loc === 'HK').map(([n]) => n);
+          const apiCN = !!(info && info.countryCode === 'CN');
+          body['AI地区判定'] = aiText;
+          body['送中判定'] = (apiCN || aiCN.length)
+            ? '⚠️ 是（' + [apiCN ? 'ip-api判大陆' : '', aiCN.length ? aiCN.join('、') + '判CN' : ''].filter(Boolean).join('；') + '）'
+            : '否（ip-api落地' + (info && info.country ? info.country : '未知')
+              + '；AI服务均未判CN' + (aiHK.length ? '，' + aiHK.join('、') + '判HK' : '') + '）';
           body['流媒体'] = streaming;
           body['DNS出口'] = dns;
           body['IPv6出口'] = v6;
