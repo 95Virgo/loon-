@@ -143,15 +143,21 @@ const AI_SERVICES = [
   ['Grok', 'https://grok.com/cdn-cgi/trace'],
 ];
 
-// Muse/Meta 无公开地区接口（muse.ai、meta.ai、facebook 等均无 trace），
-// 只能探 muse.ai 可达性；登录显示的地区是 Meta 服务端判定，脚本查不到
-async function checkMuse(ctx, group) {
-  try {
-    const r = await ctx.http.get('https://muse.ai/', { policy: group, timeout: 5000 });
-    if (!r) return '不可达';
-    if (r.status >= 200 && r.status < 400) return '可达';
-    return '异常·' + r.status;
-  } catch (_) { return '不可达'; }
+// Muse/Meta 无公开地区接口，登录地区是 Meta 服务端判定，脚本查不到；
+// 用 ipinfo/IP2Location 两家大库的判定代替（与 Meta 判定接近程度高于 ip-api）
+async function checkGeoDBs(ctx, group) {
+  const one = async (name, url, pick) => {
+    try {
+      const r = await ctx.http.get(url, { policy: group, timeout: 4000 });
+      if (!r || r.status !== 200) return [name, ''];
+      const d = await r.json();
+      return [name, String(pick(d) || '').toUpperCase()];
+    } catch (_) { return [name, '']; }
+  };
+  return Promise.all([
+    one('ipinfo', 'https://ipinfo.io/json', (d) => d && d.country),
+    one('IP2Location', 'https://api.ip2location.io/?format=json', (d) => d && d.country_code),
+  ]);
 }
 
 async function checkAI(ctx, group) {
@@ -284,7 +290,7 @@ export default async function (ctx) {
         } else {
           const [info, streaming, dns, v6, ai, muse] = await Promise.all([
             fetchInfo(ctx, exit.ip), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
-            checkAI(ctx, g), checkMuse(ctx, g),
+            checkAI(ctx, g), checkGeoDBs(ctx, g),
           ]);
           body['落地IP'] = exit.ip;
           const geo = geoText(info);
@@ -298,11 +304,12 @@ export default async function (ctx) {
           }
           if (extra.length) body['落地类型'] = extra.join(' · ');
           body['落地延迟'] = exit.ms + ' ms';
-          const aiText = ai.map(([n, loc]) => n + ' ' + (loc || '未测得')).join(' / ');
-          const aiCN = ai.filter(([, loc]) => loc === 'CN').map(([n]) => n);
-          const aiHK = ai.filter(([, loc]) => loc === 'HK').map(([n]) => n);
+          const all = ai.concat(muse);
+          const aiText = all.map(([n, loc]) => n + ' ' + (loc || '未测得')).join(' / ');
+          const aiCN = all.filter(([, loc]) => loc === 'CN').map(([n]) => n);
+          const aiHK = all.filter(([, loc]) => loc === 'HK').map(([n]) => n);
           const apiCN = !!(info && info.countryCode === 'CN');
-          body['AI地区判定'] = aiText + ' / Muse ' + muse + '（无地区接口）';
+          body['AI地区判定'] = aiText;
           body['送中判定'] = (apiCN || aiCN.length)
             ? '⚠️ 是（' + [apiCN ? 'ip-api判大陆' : '', aiCN.length ? aiCN.join('、') + '判CN' : ''].filter(Boolean).join('；') + '）'
             : '否（ip-api落地' + (info && info.country ? info.country : '未知')
