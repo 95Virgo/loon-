@@ -143,6 +143,17 @@ const AI_SERVICES = [
   ['Grok', 'https://grok.com/cdn-cgi/trace'],
 ];
 
+// Muse/Meta 无公开地区接口（muse.ai、meta.ai、facebook 等均无 trace），
+// 只能探 muse.ai 可达性；登录显示的地区是 Meta 服务端判定，脚本查不到
+async function checkMuse(ctx, group) {
+  try {
+    const r = await ctx.http.get('https://muse.ai/', { policy: group, timeout: 5000 });
+    if (!r) return '不可达';
+    if (r.status >= 200 && r.status < 400) return '可达';
+    return '异常·' + r.status;
+  } catch (_) { return '不可达'; }
+}
+
 async function checkAI(ctx, group) {
   const results = await Promise.all(AI_SERVICES.map(async ([name, url]) => {
     try {
@@ -271,9 +282,9 @@ export default async function (ctx) {
         if (!exit.ip) {
           body['落地IP'] = '检测失败（节点不可用或超时）';
         } else {
-          const [info, streaming, dns, v6, ai] = await Promise.all([
+          const [info, streaming, dns, v6, ai, muse] = await Promise.all([
             fetchInfo(ctx, exit.ip), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
-            checkAI(ctx, g),
+            checkAI(ctx, g), checkMuse(ctx, g),
           ]);
           body['落地IP'] = exit.ip;
           const geo = geoText(info);
@@ -291,7 +302,7 @@ export default async function (ctx) {
           const aiCN = ai.filter(([, loc]) => loc === 'CN').map(([n]) => n);
           const aiHK = ai.filter(([, loc]) => loc === 'HK').map(([n]) => n);
           const apiCN = !!(info && info.countryCode === 'CN');
-          body['AI地区判定'] = aiText;
+          body['AI地区判定'] = aiText + ' / Muse ' + muse + '（无地区接口）';
           body['送中判定'] = (apiCN || aiCN.length)
             ? '⚠️ 是（' + [apiCN ? 'ip-api判大陆' : '', aiCN.length ? aiCN.join('、') + '判CN' : ''].filter(Boolean).join('；') + '）'
             : '否（ip-api落地' + (info && info.country ? info.country : '未知')
