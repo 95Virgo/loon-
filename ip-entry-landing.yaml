@@ -1,5 +1,5 @@
-name: "入口落地检测 2026-12-26 20:28"
-description: "点节点看入口/落地/中转/纯净度/延迟/流媒体解锁/DNS泄漏/IPv6/送中判定(AI多服务)/家宽判定/平台实测/入口变化；需将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1"
+name: "入口落地检测 2026-12-27 20:10"
+description: "点节点看入口/落地/中转/纯净度分档/延迟/流媒体解锁/DNS泄漏/IPv6/送中判定(AI多服务)/家宽判定/平台实测/地理判定(在线库vs本地库)/服务器域名/入口变化；多出口池抑抖与冲突识别移植自 Bf0rest IP_Node_Panel；需将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1"
 author: "大肥鱼"
 
 real_ip_domains:
@@ -15,9 +15,17 @@ env_schema:
   GROUPS:
     name: 落地检测的策略组
     description: |-
-      💡填策略组名，落地经该组查实际出口
+      💡仅支持「手动选择」策略组
+      💡需先切换至目标节点再查看
       支持填入多个策略组，以英文逗号分隔
       例：台湾,美国,兜底
+  DEBUG:
+    name: 调试信息
+    description: 开启后在面板底部显示匹配来源、回退路径与耗时
+    options:
+      - 关闭（默认）
+      - 开启
+    default_value: 关闭（默认）
 
 scriptings:
   - http_response:
