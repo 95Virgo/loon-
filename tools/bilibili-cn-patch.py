@@ -83,8 +83,9 @@ assert _m, 'httpdns jq line not found upstream'
 _pattern = _m.group(0).split(' then ')[0]
 src = src.replace(_m.group(0), '', 1)
 httpdns_line = _pattern + ' then script("https://cdn.jsdelivr.net/gh/95Virgo/loon-@main/scripts/bili-httpdns-clear.js") with requires_body=true, timeout=8, tag="bilibili.httpdns"\n'
-assert '[MitM]' in src and 'bilibili.httpdns' not in src
-src = src.replace('[MitM]', httpdns_line + '\n[MitM]', 1)
+# ou 2026-12-29: HTTPDNS clear first, before other bilibili scripts
+assert '[Script]\n' in src and 'bilibili.httpdns' not in src
+src = src.replace('[Script]\n', '[Script]\n' + httpdns_line, 1)
 
 open(sys.argv[2],'w',encoding='utf-8').write(src)
 print('patched',len(src))
