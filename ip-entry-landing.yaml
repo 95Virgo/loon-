@@ -1,5 +1,5 @@
-name: "入口落地检测 2026-12-27 20:10"
-description: "点节点看入口/落地/中转/纯净度分档/延迟/流媒体解锁/DNS泄漏/IPv6/送中判定(AI多服务)/家宽判定/平台实测/地理判定(在线库vs本地库)/服务器域名/入口变化；多出口池抑抖与冲突识别移植自 Bf0rest IP_Node_Panel；需将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1"
+name: "入口落地检测 2026-12-31 14:46"
+description: "点节点看入口/落地/中转/纯净度分档/延迟/流媒体解锁/DNS泄漏/IPv6/送中判定(AI多服务+Meta实测)/Meta登录判定(IG country_code)/家宽判定/平台实测/地理判定(在线库vs本地库)/服务器域名/入口变化；多出口池抑抖与冲突识别移植自 Bf0rest IP_Node_Panel；需将 IP 信息 URL 设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1"
 author: "大肥鱼"
 
 real_ip_domains:
