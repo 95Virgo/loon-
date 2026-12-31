@@ -21,7 +21,7 @@
   var MIN_CHUNK = 64 * 1024;
   var MAX_CHUNK = 1024 * 1024;
   var SPEED_SAMPLE_MIN = 48 * 1024;
-  var MEASUREMENT_TTL_MS = 30000;       // ou 2026-12-18: re-measure every 30s, stale speed misjudged fast nodes
+  var MEASUREMENT_TTL_MS = 90000;       // ou 2026-12-31: speed record refreshes every 90s (was 30s since 2026-12-18)
   var ATTEMPT_TIMEOUT_MS = 15000;
   var DEADLINE_MS = 24000;              // script timeout is 30s; leave room to pass through
   var MAX_TOTAL = 64 * 1024 * 1024;     // memory guard: parts + assembled copy
