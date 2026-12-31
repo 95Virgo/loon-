@@ -1,7 +1,8 @@
 // 入口+落地检测：点节点看入口 IP（${ip}）与策略组实际落地出口
 // 需将 Egern「IP 信息 URL」设为 http://ip-api.com/json/${ip}?lang=zh-CN&nc=1
 // 模块变量 GROUPS 填策略组名（逗号分隔），落地经该组查出口
-// 功能：入口/落地/中转判定/纯净度/落地延迟/流媒体解锁/DNS泄漏/IPv6出口/送中判定/入口变化记录
+// 功能：入口/落地/中转判定/纯净度/落地延迟/流媒体解锁/DNS泄漏/IPv6出口/送中判定/Meta登录判定/入口变化记录
+// 2026-12-31 新增 Meta登录判定：经节点请求 Instagram 注册页，读 Meta 服务端写入的 country_code
 // 2026-12-27 移植 Bf0rest IP_Node_Panel 上游新功能：多出口池抑抖/收敛与冲突识别/失败分类/本地库地理判定/纯净度分档/DEBUG 调试行（原作者 Bf0rest，MIT 思路）
 
 const FIELDS = 'status,country,countryCode,regionName,city,zip,lat,lon,timezone,offset,isp,org,as,asname,reverse,mobile,proxy,hosting,query';
@@ -348,21 +349,55 @@ const AI_SERVICES = [
   ['Grok', 'https://grok.com/cdn-cgi/trace'],
 ];
 
-// Muse/Meta 无公开地区接口，登录地区是 Meta 服务端判定，脚本查不到；
-// 用 ipinfo/IP2Location 两家大库的判定代替（与 Meta 判定接近程度高于 ip-api）
+// ipinfo/IP2Location 两家大库的国家判定并入送中判定；
+// 城市/州只作 Meta 登录城市的参考（Meta 网页只给国家码，不给城市）
 async function checkGeoDBs(ctx, group) {
-  const one = async (name, url, pick) => {
+  const one = async (name, url, pick, pickCity) => {
     try {
       const r = await ctx.http.get(url, { policy: group, timeout: 4000 });
-      if (!r || r.status !== 200) return [name, ''];
+      if (!r || r.status !== 200) return [name, '', ''];
       const d = await r.json();
-      return [name, String(pick(d) || '').toUpperCase()];
-    } catch (_) { return [name, '']; }
+      return [name, String(pick(d) || '').toUpperCase(), pickCity(d) || ''];
+    } catch (_) { return [name, '', '']; }
   };
+  const cityText = (city, region) => [city, region].filter(Boolean).join(', ');
   return Promise.all([
-    one('ipinfo', 'https://ipinfo.io/json', (d) => d && d.country),
-    one('IP2Location', 'https://api.ip2location.io/?format=json', (d) => d && d.country_code),
+    one('ipinfo', 'https://ipinfo.io/json',
+      (d) => d && d.country,
+      (d) => d && cityText(d.city, d.region)),
+    one('IP2Location', 'https://api.ip2location.io/?format=json',
+      (d) => d && d.country_code,
+      (d) => d && cityText(d.city_name, d.region_name)),
   ]);
+}
+
+// ---------- Meta 登录判定（Instagram country_code 实测） ----------
+// Meta 账户中心「登录活动」显示的城市/国家是 Meta 服务端对出口 IP 的判定；
+// Instagram 未登录注册页的 HTML 里带 Meta 写入的 "country_code":"XX"，
+// 经策略组出口请求即可读到 Meta 实际判定的国家（判 CN 即登录地送中）。
+// 城市级 Meta 不外露，用上面两家大库的城市作参考，不冒充 Meta 判定。
+async function checkMeta(ctx, group) {
+  const urls = [
+    'https://www.instagram.com/accounts/emailsignup/',
+    'https://www.instagram.com/accounts/signup/phone/',
+    'https://www.instagram.com/',
+  ];
+  for (const url of urls) {
+    try {
+      const r = await ctx.http.get(url, {
+        policy: group, timeout: 5000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Accept': 'text/html,application/xhtml+xml',
+        },
+      });
+      if (!r || (r.status !== 200 && (r.status < 300 || r.status >= 400))) continue;
+      const m = (await r.text()).match(/"country_code"\s*:\s*"([A-Za-z]{2})"/);
+      if (m) return m[1].toUpperCase();
+    } catch (_) {}
+  }
+  return '';
 }
 
 async function checkAI(ctx, group) {
@@ -631,9 +666,9 @@ export default async function (ctx) {
           body['节点状态'] = classifyProbeFailure(exit);
           body['落地IP'] = '检测失败';
         } else {
-          const [info, streaming, dns, v6, ai, muse, platforms] = await Promise.all([
+          const [info, streaming, dns, v6, ai, muse, platforms, metaLoc] = await Promise.all([
             fetchInfo(ctx, exit.ip), checkStreaming(ctx, g), checkDns(ctx, g), checkV6(ctx, g),
-            checkAI(ctx, g), checkGeoDBs(ctx, g), checkPlatforms(ctx, g),
+            checkAI(ctx, g), checkGeoDBs(ctx, g), checkPlatforms(ctx, g), checkMeta(ctx, g),
           ]);
           const residential = await checkResidential(ctx, g, exit.ip, info, exit.purity);
           body['落地IP'] = exit.ip;
@@ -657,13 +692,22 @@ export default async function (ctx) {
           body['落地延迟'] = exit.ms + ' ms';
           const all = ai.concat(muse);
           body['AI地区判定'] = all.map(([n, loc]) => n + ' ' + (loc || '未测得')).join(' / ');
+          const cityRef = muse.filter(([, , city]) => city)
+            .map(([n, , city]) => n + ' ' + city).join(' / ');
+          body['Meta登录判定'] = (metaLoc
+            ? flagOf(metaLoc) + metaLoc + ' ' + countryName(metaLoc)
+              + (metaLoc === 'CN' ? ' ⚠️Meta判大陆，登录地送中' : '（Meta实测）')
+            : '未测得（IG未返回country_code）')
+            + (cityRef ? ' · 参考城市 ' + cityRef : '');
           const aiCN = all.filter(([, loc]) => loc === 'CN').map(([n]) => n);
           const aiHK = all.filter(([, loc]) => loc === 'HK').map(([n]) => n);
           const apiCN = !!(info && info.countryCode === 'CN');
-          body['送中判定'] = (apiCN || aiCN.length)
-            ? '⚠️ 是（' + [apiCN ? 'ip-api判大陆' : '', aiCN.length ? aiCN.join('、') + '判CN' : ''].filter(Boolean).join('；') + '）'
+          const metaCN = metaLoc === 'CN';
+          body['送中判定'] = (apiCN || aiCN.length || metaCN)
+            ? '⚠️ 是（' + [apiCN ? 'ip-api判大陆' : '', aiCN.length ? aiCN.join('、') + '判CN' : '', metaCN ? 'Meta判CN' : ''].filter(Boolean).join('；') + '）'
             : '否（ip-api落地' + (info && info.country ? countryName(info.countryCode, info.country) : '未知')
-              + '；AI服务均未判CN' + (aiHK.length ? '，' + aiHK.join('、') + '判HK' : '') + '）';
+              + '；AI服务均未判CN' + (metaLoc ? '，Meta判' + metaLoc : '')
+              + (aiHK.length ? '，' + aiHK.join('、') + '判HK' : '') + '）';
           body['家宽判定'] = residential;
           body['平台实测'] = platforms;
           body['流媒体'] = streaming;
