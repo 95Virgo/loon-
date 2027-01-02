@@ -13,8 +13,9 @@ src=open(sys.argv[1],encoding='utf-8').read()
 # cdnHost is fixed to a single domestic node (ali, fastest of the author's
 # cos/ali pair in ou's measurements) -- no manual CDN selection; BTR does
 # the actual fastest-node scheduling across its 15 domestic hosts.
-assert 'optimizeCdn=switch,false,tag=优化CDN' in src
+assert 'optimizeCdn=switch,' in src and 'tag=优化CDN' in src
 src=src.replace('optimizeCdn=switch,false,tag=优化CDN','optimizeCdn=switch,true,tag=优化CDN（国内）')
+src=src.replace('optimizeCdn=switch,true,tag=优化CDN\n','optimizeCdn=switch,true,tag=优化CDN（国内）\n')
 assert re.search(r'cdnHost=select,.*\n',src)
 src=re.sub(r'cdnHost=select,.*\n',
     'cdnHost=select,"upos-sz-mirrorali.bilivideo.com",tag=国内CDN节点（自动）,desc=固定阿里云国内节点，配合BTR多线程自动选最快，无需手动选择\n'
