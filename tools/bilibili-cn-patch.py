@@ -1,9 +1,3 @@
-# ou 2027-01-02: bilibili-cn 已回退旧版空降助手（自动跳过，不要新版快捷指令方案），
-# 停止上游同步覆盖。workflow 文件 GitHub App 无权改（403），在此直接 no-op：
-# 不写 bilibili-cn.lpx，同步步其余动作（scripts/*.js）不影响 lpx 引用。
-# 要恢复同步，删掉下面两行即可。
-import sys; print("bilibili-cn sync disabled by ou rollback, skip"); sys.exit(0)
-
 import re,sys,datetime
 try:
     from zoneinfo import ZoneInfo
