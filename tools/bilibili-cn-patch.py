@@ -1,3 +1,7 @@
+# bilibili-cn pinned to old auto-skip SponsorBlock (ou 2027-01-02: new
+# shortcut version produced no notification, rolled back). Daily upstream
+# sync must not overwrite bilibili-cn.lpx; delete these lines to resume.
+import sys; sys.exit(0)
 import re,sys,datetime
 try:
     from zoneinfo import ZoneInfo
